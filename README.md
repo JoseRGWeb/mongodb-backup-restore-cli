@@ -7,6 +7,7 @@
 CLI en .NET para realizar copias de seguridad (backup) y restauraciones (restore) de bases de datos MongoDB en:
 - Instancia local de MongoDB en Windows.
 - Contenedor Docker local (Windows).
+- MongoDB accesible mediante un [túnel SSH](#tuneles-ssh), incluso a través de Tailscale.
 - Contenedor Docker remoto o instancia remota accesible por red.
 
 Este proyecto sigue buenas prácticas de repositorios, versionado semántico y convenciones de contribución para facilitar su mantenimiento y escalabilidad.
@@ -34,7 +35,8 @@ Este proyecto sigue buenas prácticas de repositorios, versionado semántico y c
 - Docker Desktop (para escenarios con contenedores locales)
 - MongoDB Database Tools (mongodump y mongorestore) disponibles en PATH:
   - Descarga: https://www.mongodb.com/try/download/database-tools
-- Acceso al host/puerto de MongoDB en escenarios remotos
+- Para conexión directa, acceso al host y puerto de MongoDB.
+- Para túneles SSH, cliente OpenSSH en el `PATH` (compruébalo con `ssh -V`) y un servidor SSH que permita reenviar conexiones TCP hacia MongoDB.
 - (Opcional) GitHub CLI para automatizar tareas con el repo
 
 ## Instalación
@@ -83,7 +85,8 @@ dotnet tool install --global --add-source ./nupkg MongoBackupRestore.Cli
 ```
 
 ## Uso
-La CLI expondrá dos comandos principales: `backup` y `restore`. Los parámetros pueden pasarse por línea de comandos o por variables de entorno.
+La CLI ofrece dos comandos, `backup` y `restore`. Si MongoDB solo acepta conexiones
+desde el propio servidor, consulta [Cómo usar un túnel SSH](#tuneles-ssh).
 
 ### Ejemplos de backup
 - MongoDB local (Windows):
@@ -226,7 +229,8 @@ mongodb-br restore --db MyDatabase --from ./backups/backup.zip.encrypted \
 - `--port` Puerto de MongoDB (por defecto: `27017`).
 - `--user`, `--password` Credenciales (si aplica).
 - `--auth-db` Base de autenticación (p. ej., `admin`).
-- `--uri` Cadena de conexión completa (alternativa a host/port/user/password).
+- `--uri` Cadena de conexión completa. Es incompatible con el túnel SSH.
+- `--ssh-host` Activa el [túnel SSH](#tuneles-ssh) para ambos comandos. Puedes ajustar `--ssh-user`, `--ssh-port`, `--ssh-local-port` y `--ssh-identity`.
 - `--in-docker` Indica que el origen/destino es un contenedor local.
 - `--container-name` Nombre del contenedor (con `--in-docker`). Si no se especifica, se intentará detectar automáticamente.
 - `--out` Ruta de salida del backup (para `backup`).
@@ -238,6 +242,97 @@ mongodb-br restore --db MyDatabase --from ./backups/backup.zip.encrypted \
 - `--drop` Eliminar la base de datos antes de restaurar (solo para `restore`).
 - `--verbose` / `-v` Habilitar modo verbose (muestra logs de nivel DEBUG para depuración detallada).
 - `--log-file` Ruta del archivo donde guardar los logs. También se puede usar la variable de entorno `MONGO_LOG_FILE`.
+
+<a id="tuneles-ssh"></a>
+
+## Cómo usar un túnel SSH
+
+Usa `--ssh-host` cuando solo puedas llegar a MongoDB desde el servidor SSH.
+Por ejemplo, si el servidor pertenece a tu red Tailscale y MongoDB escucha
+en su interfaz local, indica la IP de Tailscale en `--ssh-host` y
+`127.0.0.1` en `--host`. No necesitas publicar el puerto de MongoDB en la red.
+
+| Parámetro | Qué identifica | Valor predeterminado |
+| --- | --- | --- |
+| `--ssh-host` | Nombre, alias de OpenSSH o IP del servidor SSH | Sin túnel si se omiten todas las opciones SSH |
+| `--ssh-user` | Usuario de inicio de sesión SSH | El que determine OpenSSH |
+| `--ssh-port` | Puerto del servicio SSH | `22` |
+| `--ssh-local-port` | Puerto libre que abrirá la CLI en tu equipo, solo en `127.0.0.1` | `27018` |
+| `--ssh-identity` | Ruta de la clave privada, equivalente a `ssh -i` | Identidades habituales de OpenSSH |
+| `--host` | Host de MongoDB visto **desde el servidor SSH** | `MONGO_HOST` o `localhost` |
+| `--port` | Puerto de MongoDB en ese destino | `MONGO_PORT` o `27017` |
+
+Con estos valores puedes mantener un MongoDB local en el puerto `27017`.
+La CLI usa el puerto local `27018` tanto para validar la conexión como para ejecutar
+`mongodump` o `mongorestore`. Abre el túnel al iniciar cada operación y lo cierra
+al terminar, si se produce un error o al cancelar con Ctrl+C.
+
+### Credenciales y preparación
+
+`--ssh-user` identifica al usuario del sistema remoto. OpenSSH puede pedir su
+contraseña en la terminal o usar una clave privada o un agente. Comprueba la
+huella del servidor en la primera conexión. Para automatizar el proceso, configura
+previamente la confianza en el servidor y una identidad que funcione sin interacción.
+
+`--user` y `--auth-db` identifican la cuenta de **MongoDB** y su base de
+autenticación. Si necesitas contraseña, puedes introducirla en Bash o Zsh sin
+escribirla en el historial. Ejecuta los ejemplos desde la raíz del repositorio
+y sustituye los nombres de ejemplo por los de tu entorno.
+
+```bash
+unset MONGO_URI
+printf 'Contraseña de MongoDB: '
+read -rs MONGO_PASSWORD
+printf '\n'
+export MONGO_PASSWORD
+```
+
+### Crear una copia por SSH
+
+```bash
+dotnet run --project src/MongoBackupRestore.Cli -- backup \
+  --db MiBase --out ./copias/2026-12-30 \
+  --ssh-host servidor.example --ssh-user operador \
+  --host 127.0.0.1 --port 27017 \
+  --user usuarioMongo --auth-db admin
+```
+
+### Restaurar una copia por SSH
+
+Este ejemplo restaura en otro servidor mediante una clave privada. Si usas
+contraseña SSH, omite `--ssh-identity` y su ruta. Si el archivo es
+`./copias/2026-12-30/MiBase/clientes.bson`, pasa a `--from` el directorio
+`./copias/2026-12-30`. Comprueba el servidor y la base de destino antes de
+ejecutar el comando. El ejemplo omite `--drop` y puede producir errores de
+clave duplicada si el destino ya contiene documentos.
+
+```bash
+dotnet run --project src/MongoBackupRestore.Cli -- restore \
+  --db MiBase --from ./copias/2026-12-30 \
+  --ssh-host destino.example --ssh-user operador --ssh-port 22 \
+  --ssh-local-port 27018 --ssh-identity ~/.ssh/id_ed25519 \
+  --host 127.0.0.1 --port 27017 \
+  --user usuarioMongo --auth-db admin
+```
+
+Al terminar, ejecuta `unset MONGO_PASSWORD` en la misma terminal.
+Si tienes instalada una versión de la herramienta con soporte SSH, puedes
+sustituir `dotnet run --project src/MongoBackupRestore.Cli --` por `mongodb-br`.
+
+### Diagnóstico
+
+| Síntoma | Qué comprobar |
+| --- | --- |
+| La CLI rechaza las opciones | Indica `--ssh-host` y evita combinarlo con `--in-docker`, `--uri` o la variable `MONGO_URI`. |
+| El puerto local está ocupado | Usa otro puerto libre, por ejemplo `--ssh-local-port 27019`. Mantén `--port` en el puerto real de MongoDB. |
+| SSH no abre el túnel en 120 segundos | Comprueba la conectividad al servidor, el puerto SSH, la huella y la autenticación. Si usas Tailscale, verifica que ambos equipos estén conectados. |
+| SSH conecta pero MongoDB rechaza la conexión | Revisa que el servidor SSH pueda alcanzar `--host` y `--port` y tenga permitido el reenvío TCP. |
+| MongoDB rechaza las credenciales | Revisa `--user`, `MONGO_PASSWORD` y `--auth-db` independientemente del usuario SSH. |
+| Se interrumpe el túnel durante la transferencia | La operación se cancela. Revisa si quedaron archivos o documentos parciales antes de repetirla. |
+
+Para ejecutar las pruebas aisladas en macOS o Linux, compila con
+`dotnet build src/MongoBackupRestore.Cli` y ejecuta `bash tests/ssh-cli.sh`.
+Las pruebas simulan OpenSSH y las herramientas de MongoDB.
 
 ## Logging y Verbosidad
 
@@ -636,6 +731,7 @@ Para más detalles, consulta [CONTRIBUTING.md](CONTRIBUTING.md).
 - CLI: comandos `backup` y `restore` con opciones principales. ✓
 - Soporte de `--uri` y autenticación. ✓
 - Modo Docker local (`docker exec`) con detección de binarios. ✓
+- Túneles SSH automáticos para `backup` y `restore` en la CLI. ✓
 - Compresión de backups (zip/tar.gz). ✓
 - Retención de backups por días y limpieza segura. ✓
 - Cifrado AES-256 opcional de backups. ✓

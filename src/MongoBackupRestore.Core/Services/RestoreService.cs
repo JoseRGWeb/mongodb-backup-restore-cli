@@ -356,7 +356,7 @@ public class RestoreService : IRestoreService
         var arguments = BuildMongoRestoreArguments(options, sourcePath);
         var commandName = MongoToolsValidator.GetMongoCommandName("mongorestore");
 
-        _logger.LogDebug("Comando: {Command} {Arguments}", commandName, arguments);
+        _logger.LogDebug("Comando: {Command}", commandName);
 
         // Ejecutar mongorestore con indicador de progreso
         int exitCode;
@@ -448,7 +448,7 @@ public class RestoreService : IRestoreService
         // Ejecutar mongorestore dentro del contenedor
         var arguments = BuildDockerMongoRestoreArguments(options, tempPath);
 
-        _logger.LogDebug("Comando: docker exec {Arguments}", arguments);
+        _logger.LogDebug("Comando: docker exec");
 
         var (exitCode, output, error) = await _processRunner.RunProcessAsync(
             "docker",

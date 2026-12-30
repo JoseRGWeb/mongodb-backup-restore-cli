@@ -132,6 +132,7 @@ static Command CreateBackupCommand()
         getDefaultValue: () => Environment.GetEnvironmentVariable("MONGO_LOG_FILE"));
 
     // Agregar opciones al comando
+    var ssh = new SshOptions(command);
     command.AddOption(dbOption);
     command.AddOption(outOption);
     command.AddOption(hostOption);
@@ -232,7 +233,15 @@ static Command CreateBackupCommand()
 
         try
         {
-            var result = await backupService.ExecuteBackupAsync(options);
+            await using var tunnel = await ssh.OpenAsync(context, host, port, uri, inDocker);
+            if (tunnel != null)
+            {
+                options.Host = "127.0.0.1";
+                options.Port = tunnel.LocalPort;
+                logger.LogInformation("Túnel SSH abierto en 127.0.0.1:{Port}", options.Port);
+            }
+            var result = await backupService.ExecuteBackupAsync(options, tunnel?.Token ?? context.GetCancellationToken());
+            tunnel?.Token.ThrowIfCancellationRequested();
 
             if (result.Success)
             {
@@ -260,6 +269,11 @@ static Command CreateBackupCommand()
 
                 context.ExitCode = result.ExitCode;
             }
+        }
+        catch (OperationCanceledException)
+        {
+            progressService.ShowError("Operación cancelada o conexión SSH interrumpida.");
+            context.ExitCode = 1;
         }
         catch (Exception ex)
         {
@@ -383,6 +397,7 @@ static Command CreateRestoreCommand()
         getDefaultValue: () => Environment.GetEnvironmentVariable("MONGO_LOG_FILE"));
 
     // Agregar opciones al comando
+    var ssh = new SshOptions(command);
     command.AddOption(dbOption);
     command.AddOption(fromOption);
     command.AddOption(hostOption);
@@ -479,7 +494,15 @@ static Command CreateRestoreCommand()
 
         try
         {
-            var result = await restoreService.ExecuteRestoreAsync(options);
+            await using var tunnel = await ssh.OpenAsync(context, host, port, uri, inDocker);
+            if (tunnel != null)
+            {
+                options.Host = "127.0.0.1";
+                options.Port = tunnel.LocalPort;
+                logger.LogInformation("Túnel SSH abierto en 127.0.0.1:{Port}", options.Port);
+            }
+            var result = await restoreService.ExecuteRestoreAsync(options, tunnel?.Token ?? context.GetCancellationToken());
+            tunnel?.Token.ThrowIfCancellationRequested();
 
             if (result.Success)
             {
@@ -501,6 +524,11 @@ static Command CreateRestoreCommand()
 
                 context.ExitCode = result.ExitCode;
             }
+        }
+        catch (OperationCanceledException)
+        {
+            progressService.ShowError("Operación cancelada o conexión SSH interrumpida.");
+            context.ExitCode = 1;
         }
         catch (Exception ex)
         {

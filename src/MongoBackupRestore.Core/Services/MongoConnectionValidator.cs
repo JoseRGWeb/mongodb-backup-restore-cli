@@ -154,8 +154,8 @@ public class MongoConnectionValidator : IMongoConnectionValidator
                 // La URI nunca se almacena en disco. En producción, considere usar autenticación
                 // basada en certificados o Kerberos para evitar el uso de contraseñas.
                 // Construir URI con autenticación
-                var passwordPart = !string.IsNullOrWhiteSpace(password) ? $":{password}" : "";
-                var connectionUri = $"mongodb://{username}{passwordPart}@{host}:{port}/{authenticationDatabase}";
+                var passwordPart = !string.IsNullOrWhiteSpace(password) ? $":{Uri.EscapeDataString(password)}" : "";
+                var connectionUri = $"mongodb://{Uri.EscapeDataString(username)}{passwordPart}@{host}:{port}/{authenticationDatabase}";
                 args.Append($"\"{connectionUri}\"");
             }
             else
