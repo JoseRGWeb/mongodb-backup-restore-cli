@@ -239,7 +239,7 @@ public class BackupService : IBackupService
         var arguments = BuildMongoDumpArguments(options);
         var commandName = MongoToolsValidator.GetMongoCommandName("mongodump");
 
-        _logger.LogDebug("Comando: {Command} {Arguments}", commandName, arguments);
+        _logger.LogDebug("Comando: {Command}", commandName);
 
         // Ejecutar mongodump con indicador de progreso
         int exitCode;
@@ -425,7 +425,7 @@ public class BackupService : IBackupService
         var tempPath = "/tmp/mongodb-backup";
         var arguments = BuildDockerMongoDumpArguments(options, tempPath);
 
-        _logger.LogDebug("Comando: docker exec {Arguments}", arguments);
+        _logger.LogDebug("Comando: docker exec");
 
         int exitCode;
         string output;

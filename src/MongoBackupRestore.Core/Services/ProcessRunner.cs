@@ -77,6 +77,7 @@ public class ProcessRunner : IProcessRunner
             }
         };
 
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             process.Start();
@@ -92,6 +93,15 @@ public class ProcessRunner : IProcessRunner
             _logger.LogDebug("Proceso finalizado con código de salida: {ExitCode}", exitCode);
 
             return (exitCode, output, error);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
+            throw;
         }
         catch (Exception ex)
         {

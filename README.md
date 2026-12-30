@@ -37,6 +37,57 @@ Este proyecto sigue buenas prácticas de repositorios, versionado semántico y c
 - Acceso al host/puerto de MongoDB en escenarios remotos
 - (Opcional) GitHub CLI para automatizar tareas con el repo
 
+## Túneles SSH para backup y restore
+
+Con `--ssh-host`, la CLI inicia el cliente OpenSSH (`ssh` en PATH), espera la
+autenticación y abre un puerto exclusivo en `127.0.0.1`. Tanto la validación con
+`mongosh` como la transferencia usan ese puerto. Al terminar, fallar o cancelar
+con Ctrl+C, la CLI cierra el túnel. Sin opciones SSH se mantiene la conexión directa.
+
+| Opción | Uso |
+| --- | --- |
+| `--ssh-host` | Nombre, alias de OpenSSH o IP del servidor SSH. Activa el túnel. |
+| `--ssh-user` | Usuario del servidor SSH. Si se omite, lo elige OpenSSH. |
+| `--ssh-port` | Puerto SSH, por defecto 22. |
+| `--ssh-local-port` | Puerto del equipo local, por defecto 27018. Debe estar libre. |
+| `--ssh-identity` | Ruta opcional de la clave privada, equivalente a `ssh -i`. |
+| `--host` y `--port` | Destino de MongoDB visto **desde el servidor SSH**. Por defecto `localhost:27017` salvo que se definan `MONGO_HOST` o `MONGO_PORT`. |
+
+### Ejemplos con la herramienta instalada
+
+Si MongoDB solo escucha en la interfaz local del servidor SSH, usa
+`--host 127.0.0.1`. Sustituye el servidor y los usuarios de ejemplo. Proporciona
+la contraseña de MongoDB mediante `MONGO_PASSWORD` si la cuenta la requiere.
+
+```bash
+mongodb-br backup --db MiBase --out ./copias \
+  --ssh-host servidor.example --ssh-user operador \
+  --host 127.0.0.1 --port 27017 --user usuarioMongo --auth-db admin
+
+mongodb-br restore --db MiBase --from ./copias \
+  --ssh-host servidor.example --ssh-user operador --ssh-port 22 \
+  --ssh-local-port 27018 --ssh-identity ~/.ssh/id_ed25519 \
+  --host 127.0.0.1 --port 27017 --user usuarioMongo --auth-db admin
+```
+
+Desde el repositorio sustituye `mongodb-br` por
+`dotnet run --project src/MongoBackupRestore.Cli --`. Para restaurar, indica
+en `--from` el directorio que contiene la carpeta de la base. El ejemplo omite
+`--drop`. Si ya hay documentos, revisa el destino para evitar duplicados.
+
+OpenSSH gestiona las contraseñas y las frases de paso en la terminal.
+Comprueba la huella del servidor al conectar por primera vez. Para tareas sin
+terminal usa una clave o agente con un servidor ya verificado. La CLI espera
+hasta 120 segundos para abrir el túnel. Si el puerto está ocupado, selecciona
+otro con `--ssh-local-port`. Una desconexión interrumpe el proceso y puede
+dejar datos parciales. Revisa el resultado antes de reintentar.
+
+El túnel apunta a un único destino TCP. Es incompatible con `--in-docker`
+y `--uri`, incluida la variable `MONGO_URI`. En ese caso elimina la variable
+del entorno del comando. Para ejecutar las pruebas aisladas en macOS o Linux,
+compila con `dotnet build src/MongoBackupRestore.Cli` y ejecuta
+`bash tests/ssh-cli.sh`.
+
 ## Instalación
 
 ### Opción 1: Como Herramienta Global de .NET (Recomendado)
